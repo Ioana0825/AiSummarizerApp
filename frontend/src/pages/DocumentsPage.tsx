@@ -20,7 +20,7 @@ import AppHeader from "@/components/AppHeader";
 import { fetchDocuments, deleteDocument, downloadDocumentFile, summarizeDocument, uploadDocument } from "@/lib/api";
 import type { Document } from "@/lib/api";
 
-const ALLOWED = ["pdf", "docx", "txt"];
+const ALLOWED = ["pdf", "docx", "txt", "pptx"];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -38,6 +38,7 @@ function FileTypeBadge({ type }: { type: string }) {
     pdf:  "bg-blue-100 text-blue-700 border-blue-200",
     docx: "bg-green-100 text-green-700 border-green-200",
     txt:  "bg-gray-100 text-gray-600 border-gray-200",
+    pptx: "bg-orange-100 text-orange-700 border-orange-200",
   };
   const cls = styles[type?.toLowerCase()] ?? "bg-muted text-muted-foreground border-border";
   return (
@@ -156,7 +157,7 @@ const DocumentsPage = () => {
   const handleFile = useCallback((f: File) => {
     const ext = f.name.split(".").pop()?.toLowerCase() || "";
     if (!ALLOWED.includes(ext)) {
-      toast.error("Only PDF, DOCX, and TXT files are allowed");
+      toast.error("Only PDF, DOCX, TXT, and PPTX files are allowed");
       return;
     }
     setFile(f);
@@ -349,11 +350,11 @@ const DocumentsPage = () => {
                 <CloudUpload className="w-8 h-8 mx-auto mb-2 text-primary/40" />
                 <p className="text-sm text-muted-foreground">Drag & drop or</p>
                 <Button variant="outline" size="sm" type="button" className="mt-1">Browse</Button>
-                <p className="text-xs text-muted-foreground mt-2">PDF, DOCX, TXT · max 20MB</p>
+                <p className="text-xs text-muted-foreground mt-2">PDF, DOCX, TXT, PPTX · max 20MB</p>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.docx,.txt"
+                  accept=".pdf,.docx,.txt,.pptx"
                   className="hidden"
                   onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
                 />
