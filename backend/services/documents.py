@@ -14,10 +14,11 @@ from dotenv import load_dotenv
 from db.models import Document
 from db.mongo import summaries_collection
 from schemas.documents_schemas import DocumentCreateResponse
+from langdetect import detect, LangDetectException
 
 load_dotenv()
 
-ALLOWED_EXTENSIONS = {"pdf", "docx", "txt"}
+ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "pptx"}
 MAX_FILE_SIZE = 21 * 1024 * 1024  # 21MB to handle files slightly over 20MB
 
 UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "uploads"))
@@ -109,6 +110,15 @@ def extract_text_from_file(file_path: str, file_type: str) -> str:
         from docx import Document as DocxDocument
         doc = DocxDocument(file_path)
         return "\n".join(para.text for para in doc.paragraphs)
+    elif file_type == "pptx":
+        from pptx import Presentation
+        prs = Presentation(file_path)
+        text = ""
+        for slide in prs.slides:
+            for shape in slide.shapes:
+                if hasattr(shape, "text"):
+                    text += shape.text + "\n"
+        return text
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_type}")
 
@@ -178,17 +188,30 @@ def _call_groq(prompt: str, max_tokens: int = 400) -> str:
 
 # --- Map step: summarize one chunk ---
 
-def _summarize_chunk(chunk: str, chunk_index: int, total_chunks: int) -> str:
+def _summarize_chunk(chunk: str, chunk_index: int, total_chunks: int, language: str = "the same language as the source text") -> str:
     prompt = (
         f"This is part {chunk_index + 1} of {total_chunks} from a study document. "
         "Extract the most important facts, definitions, concepts, dates, names, and key points "
         "from this section. Write them as a compact list of notes. "
         "Be specific — include actual values, names, and details. "
-        "Do NOT include generic statements. Write in the SAME LANGUAGE as the source.\n\n"
+        "Do NOT include generic statements. "
+        f"You MUST write your response in {language}. This is mandatory.\n\n"
         f"Section text:\n{chunk}\n\nKey points from this section:"
     )
     return _call_groq(prompt, max_tokens=350)
 
+
+def detect_language(text: str) -> str:
+    try:
+        lang = detect(text[:3000])
+        language_names = {
+            "ro": "Romanian", "en": "English", "fr": "French",
+            "de": "German", "es": "Spanish", "it": "Italian",
+            "pt": "Portuguese", "nl": "Dutch", "pl": "Polish",
+        }
+        return language_names.get(lang, "the same language as the source text")
+    except LangDetectException:
+        return "the same language as the source text"
 
 # --- Map-reduce summarization with streaming reduce step ---
 
@@ -199,6 +222,10 @@ def stream_summary_tokens(text: str, summary_type: str) -> Generator[str, None, 
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
+
+    # Detect language explicitly
+    language = detect_language(text)
+    print(f"[Language detected] {language}")
 
     # Warn for very large documents
     text_length = len(text)
@@ -222,7 +249,7 @@ def stream_summary_tokens(text: str, summary_type: str) -> Generator[str, None, 
 
     for i, chunk in enumerate(chunks):
         print(f"[MapReduce] Summarizing chunk {i+1}/{len(chunks)}...")
-        summary = _summarize_chunk(chunk, i, len(chunks))
+        summary = _summarize_chunk(chunk, i, len(chunks), language)
         if summary:
             chunk_summaries.append(summary)
         if i < len(chunks) - 1:
@@ -255,7 +282,7 @@ def stream_summary_tokens(text: str, summary_type: str) -> Generator[str, None, 
             "- Organize into 2-4 sections with clear topic headings\n"
             "- Under each heading write 2-4 detailed bullet points explaining concepts as if teaching a classmate\n"
             "- Include specific names, dates, numbers, and terminology\n"
-            "- Write in the SAME LANGUAGE as the notes below\n"
+            f"- You MUST write your entire response in {language}. This is mandatory.\n"
             "- Plain text only, absolutely no markdown formatting (no **, ##, *)\n"
             "- Start directly with the first bullet point\n"
             "- Do NOT copy bullet points verbatim — synthesize and rewrite\n"
@@ -273,7 +300,7 @@ def stream_summary_tokens(text: str, summary_type: str) -> Generator[str, None, 
             "- Include ALL key definitions, names, dates, examples, and important details\n"
             "- Keep total length under 650 words so you finish properly — do not cut off mid-sentence\n"
             "- Write a proper concluding paragraph at the end\n"
-            "- Write in the SAME LANGUAGE as the notes below\n"
+            f"- You MUST write your entire response in {language}. This is mandatory.\n"
             "- Plain text only, absolutely no bullet points, no numbered lists, "
             "no dashes as list items, no 'Key Points' sections\n"
             "- If the notes contain bullet points, rewrite them as flowing paragraphs\n"

@@ -58,6 +58,7 @@ def download_document(id: str, db: Session = Depends(get_db)):
         "pdf": "application/pdf",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "txt": "text/plain",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     }.get(doc.fileType.lower(), "application/octet-stream")
 
     headers = {
